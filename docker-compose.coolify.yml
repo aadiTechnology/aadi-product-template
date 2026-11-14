@@ -1,0 +1,22 @@
+# Coolify "Docker Compose" resource for a product built from the template. Set the app service domain to the product's address (port 8000).
+# No database service here: a product's database lives on the standalone PostgreSQL resource (one database and one login per product).
+# Variables are passed EXPLICITLY: add every new variable here as well as in Coolify's Environment Variables screen.
+services:
+  app:
+    build:
+      context: .
+    restart: unless-stopped
+    environment:
+      - SERVICE_FQDN_APP_8000
+      - PRODUCT_KEY=${PRODUCT_KEY:?set PRODUCT_KEY}
+      - APP_ENV=${APP_ENV:-production}
+      - APP_BASE_URL=${APP_BASE_URL:?set APP_BASE_URL (the public address, no trailing slash)}
+      - IDENTITY_ISSUER=${IDENTITY_ISSUER:?set IDENTITY_ISSUER}
+      - IDENTITY_CLIENT_ID=${IDENTITY_CLIENT_ID:?set IDENTITY_CLIENT_ID}
+      - IDENTITY_CLIENT_SECRET=${IDENTITY_CLIENT_SECRET:-}
+      - IDENTITY_WEBHOOK_SECRET=${IDENTITY_WEBHOOK_SECRET:-}
+      - IDENTITY_SERVICE_CLIENT_ID=${IDENTITY_SERVICE_CLIENT_ID:-}
+      - IDENTITY_SERVICE_CLIENT_SECRET=${IDENTITY_SERVICE_CLIENT_SECRET:-}
+      - SESSION_SECRET=${SESSION_SECRET:?set SESSION_SECRET (32+ random characters)}
+      - SESSION_MINUTES=${SESSION_MINUTES:-60}
+      # DATABASE_URL=postgresql+psycopg://<product login>:<password>@<standalone postgres host>:5432/<product database>   (when you add a database)
