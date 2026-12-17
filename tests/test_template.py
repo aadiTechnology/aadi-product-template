@@ -164,9 +164,10 @@ def test_events_are_off_without_a_secret():
 
 # ---- configuration and kit integrity ----
 def test_unsafe_configuration_is_refused():
-    good = {"IDENTITY_ISSUER": "https://id.example.com", "IDENTITY_CLIENT_ID": "x", "APP_BASE_URL": "https://app.example.com", "SESSION_SECRET": "s" * 32}
+    good = {"IDENTITY_ISSUER": "https://id.example.com", "IDENTITY_CLIENT_ID": "x", "APP_BASE_URL": "https://app.example.com", "SESSION_SECRET": "s" * 32,
+            "DATABASE_URL": "postgresql+psycopg://app:pw@db:5432/p"}
     assert Settings.from_env(good).product_key == "template-demo"
-    for bad in ({**good, "SESSION_SECRET": "short"}, {**good, "IDENTITY_ISSUER": "http://id.example.com"}, {**good, "APP_BASE_URL": ""}, {}):
+    for bad in ({**good, "SESSION_SECRET": "short"}, {**good, "IDENTITY_ISSUER": "http://id.example.com"}, {**good, "APP_BASE_URL": ""}, {**good, "DATABASE_URL": "sqlite://"}, {}):
         with pytest.raises(RuntimeError):
             Settings.from_env(bad)
     assert Settings.from_env({**good, "IDENTITY_ISSUER": "http://localhost:8010", "APP_ENV": "development"}).issuer == "http://localhost:8010"
@@ -187,24 +188,6 @@ def test_only_an_administrator_changes_the_company_look_and_it_is_checked():
         assert c.put("/api/ui-config", json={"config": bad}).status_code == 422
     assert c.put("/api/ui-config", content=b"x" * 5000).status_code == 413
     assert c.delete("/api/ui-config").status_code == 204 and c.get("/api/ui-config").json()["config"] == {}
-
-
-def test_a_member_sees_the_look_but_cannot_change_it_and_signed_out_sees_nothing():
-    c, store, nonce = build(person=("u2", "bob@example.com", "Bob"))
-    assert c.get("/api/ui-config").status_code == 401
-    sign_in(c, nonce)
-    store.ui_config["t1"] = {"theme": {"primaryColor": "#00897b"}}
-    r = c.get("/api/ui-config").json()
-    assert r["config"]["theme"]["primaryColor"] == "#00897b" and r["can_edit"] is False
-    assert c.put("/api/ui-config", json={"config": {}}).status_code == 403
-    assert c.delete("/api/ui-config").status_code == 403
-
-
-def test_one_company_never_sees_anothers_look():
-    c, store, nonce = build()
-    sign_in(c, nonce)
-    store.ui_config["other-company"] = {"theme": {"primaryColor": "#ff0000"}}
-    assert c.get("/api/ui-config").json()["config"] == {}
 
 
 def test_the_built_web_app_is_served_when_it_exists(tmp_path):

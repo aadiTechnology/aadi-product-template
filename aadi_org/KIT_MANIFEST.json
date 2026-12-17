@@ -1,0 +1,17 @@
+{
+ "kit": "aadi-org-kit",
+ "version": "0.4.0",
+ "files": {
+  "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "caps.py": "a0b1d8ff6542e45af14466f8f86ab06ffb9649eec9100224817bd9b1ab0dfede",
+  "catalog.py": "13f5dc27cb0645dcf0a7c3579a7ef740dde6d21391f8a302059e4fbac32424ab",
+  "conformance.py": "5c453ed3baab9bec05df88479cdf7060c079b4f3a3621b39c5576164caf1cc24",
+  "migration.py": "3cc94c639a60bd98895e57771b6af40411f7f1ced5bde868bd415d6e444b8178",
+  "models.py": "f5a6642e7a8f3e2cdf5b9c1feebfeb85f5a90f7ad4d8265c9ad167740a9ee8c7",
+  "router.py": "03fbad2f15ee0f753329dddd603cffff12046343121e0acd5395f67f2f832e7a",
+  "service.py": "047ed295b822560862e8ccff6db2666d89afe32fccb86e83084a4d2323a96d6d",
+  "tenancy.py": "ce0779c94e573d92142db4c30e5b97bfa7e81230c23d8355f6cfbbea20f9ef3b",
+  "uiconfig.py": "a494f8a325d4ab30c035b366236063d42aff4822cdc6d82b28c23c39c14888ce",
+  "vendoring.py": "d6da252581ff469fe9285e3205cb93145a51d447722a723c79e602871cbc21c4"
+ }
+}

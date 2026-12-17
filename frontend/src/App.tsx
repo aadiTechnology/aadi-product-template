@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { resolve, type UiConfig } from "@aadi/theme-engine";
 import { AadiProvider, AppShell, Button, PageHeader, Section } from "@aadi/web-ui";
 import AppearancePage from "./Appearance";
+import NotesPage from "./Notes";
 import { api, ApiError, Me } from "./api";
 
 /** Pages: add one entry here and one line in the render below. The shell, menu (drawer on phones), company theme and sign-in come from the Aadi kits. */
-type Page = "home" | "appearance";
+type Page = "home" | "notes" | "appearance";
 
 function SignedOut({ reason }: { reason: string }) {
   return (
@@ -30,7 +31,7 @@ export default function App() {
   useEffect(() => { if (me) api.uiConfig().then((r) => { setTenantUi(r.config); setCanStyle(r.can_edit); }).catch(() => undefined); }, [me]);
   const { config } = resolve({ tenant: tenantUi });
   if (!me) return <AadiProvider config={config}>{reason ? <SignedOut reason={reason} /> : <main style={{ padding: 24 }}><p>Loading...</p></main>}</AadiProvider>;
-  const nav = [{ key: "home", label: "Home" }, ...(canStyle ? [{ key: "appearance", label: "Appearance" }] : [])];
+  const nav = [{ key: "home", label: "Home" }, { key: "notes", label: "Notes" }, ...(canStyle ? [{ key: "appearance", label: "Appearance" }] : [])];
   return (
     <AadiProvider config={config}>
       <AppShell nav={nav} current={page} onNavigate={(k) => setPage(k as Page)} userLabel={me.name || me.email} headerActions={<Button variant="text" href="/auth/logout">Sign out</Button>}>
@@ -40,6 +41,7 @@ export default function App() {
             <Section title="Your product starts here">Replace this page with your first screen. Use the kit's Section, FormGrid, DataTable and dialogs so it looks and behaves like every other Aadi product.</Section>
           </>
         )}
+        {page === "notes" && <NotesPage />}
         {page === "appearance" && canStyle && <AppearancePage current={tenantUi} onSaved={setTenantUi} />}
       </AppShell>
     </AadiProvider>

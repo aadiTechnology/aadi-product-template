@@ -6,21 +6,29 @@ from a token: Identity is the only sign-in (Aadi_Service_Standard_v1.md section 
 a record for them. Native pattern: use Identity's person id (sub) and company id (tid) directly as your keys (ADR-004).
 """
 import html
-import json
 import logging
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import jwt
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from aadi_platform import events, standard, ui_config
+from aadi_org import tenancy
+from aadi_org.uiconfig import UI_CAPABILITY, create_ui_config_router
+from aadi_platform import events, standard
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from aadi_platform.identity_client import IdentityClient
 from aadi_platform.oidc import RelyingParty, SignInError
 
+from . import schema
 from .config import Settings
+from .models import Base, TenantUiConfig
+from .notes import create_notes_router
 from .store import Store
 
 log = logging.getLogger("template")
@@ -125,52 +133,47 @@ def create_app(settings: Settings | None = None, store: Store | None = None, rp:
         except events.EventError as e:
             return fail(e.status, "bad_event", str(e))
 
-    # ---- the company's look and feel (Aadi UI kit). In a product with a database use aadi_org.uiconfig (same routes, same validation, stored per company).
-    def signed_in(request: Request):
+    # ---- database, tenant isolation, company look and feel (all from the kits)
+    engine = create_engine(s.database_url, **({"poolclass": StaticPool, "connect_args": {"check_same_thread": False}} if s.database_url.startswith("sqlite") else {"pool_pre_ping": True}))
+    SessionLocal = sessionmaker(engine, expire_on_commit=False)
+    tenancy.install_guard(Base)
+    if s.database_url.startswith("sqlite"):
+        schema.create_schema(engine)  # tests; a real database is created by migrations
+
+    @dataclass
+    class Who:
+        tenant_id: str
+        user_id: str
+        email: str
+        role: str
+
+        def can(self, cap: str) -> bool:
+            return self.role == "admin"  # demo roles; a real product uses the org kit's roles and capabilities
+
+    def user(request: Request) -> Who:
         got, why = current_person(request)
-        return got, (None if got else fail(401 if why == "not signed in" else 403, "unauthenticated" if why == "not signed in" else "forbidden", why))
-
-    @app.get("/api/ui-config")
-    def get_ui_config(request: Request):
-        got, err = signed_in(request)
-        if err:
-            return err
+        if got is None:
+            raise HTTPException(401 if why == "not signed in" else 403, why)
         sess, person = got
-        return {"config": store.ui_config.get(sess["tid"], {}), "schema_version": ui_config.SCHEMA["schemaVersion"], "can_edit": person["role"] == "admin"}
+        return Who(sess["tid"], sess["sub"], sess["email"], person["role"])
 
-    @app.put("/api/ui-config")
-    async def put_ui_config(request: Request):
-        got, err = signed_in(request)
-        if err:
-            return err
-        sess, person = got
-        if person["role"] != "admin":
-            return fail(403, "forbidden", "Only an administrator can change the company look.")
-        raw = await request.body()
-        if len(raw) > ui_config.MAX_BYTES:
-            return fail(413, "too_large", "That configuration is too large.")
-        try:
-            body = json.loads(raw or b"null")
-        except ValueError:
-            return fail(400, "bad_request", "The request is not valid JSON.")
-        cfg = body.get("config") if isinstance(body, dict) else None
-        if not isinstance(cfg, dict):
-            return fail(422, "invalid", 'Send {"config": {...}}.')
-        problems = ui_config.validate("tenant", cfg)
-        if problems:
-            return fail(422, "invalid", ui_config.problems_text(problems))
-        store.ui_config[sess["tid"]] = cfg
-        return {"config": cfg, "schema_version": ui_config.SCHEMA["schemaVersion"], "can_edit": True}
+    def manager(u: Who = Depends(user)) -> Who:
+        if not u.can(UI_CAPABILITY.key):
+            raise HTTPException(403, "Only an administrator can change the company look.")
+        return u
 
-    @app.delete("/api/ui-config", status_code=204)
-    def reset_ui_config(request: Request):
-        got, err = signed_in(request)
-        if err:
-            return err
-        sess, person = got
-        if person["role"] != "admin":
-            return fail(403, "forbidden", "Only an administrator can change the company look.")
-        store.ui_config.pop(sess["tid"], None)
+    def get_db(u: Who = Depends(user)):
+        with SessionLocal() as db:
+            tenancy.scope(db, u.tenant_id)  # from here every query is limited to the signed-in company
+            yield db
+
+    app.include_router(create_ui_config_router(get_db=get_db, user=user, manager=manager, Model=TenantUiConfig), prefix="/api")
+    app.include_router(create_notes_router(get_db, user), prefix="/api")
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_, exc: HTTPException):
+        code = {401: "unauthenticated", 403: "forbidden", 404: "not_found", 422: "invalid"}.get(exc.status_code, "error")
+        return fail(exc.status_code, code, str(exc.detail))
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request, sign_in_error: str = ""):
