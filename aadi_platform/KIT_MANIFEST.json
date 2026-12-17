@@ -1,13 +1,15 @@
 {
  "kit": "aadi-platform-kit",
- "version": "0.1.0",
+ "version": "0.2.0",
  "files": {
-  "__init__.py": "3ac53bbc1d6a969b872ca1cabbd63e518b51aed6dd692d70f50f50ff9ccedd1e",
+  "__init__.py": "963cc505fc589d6926e3cead61c9dbed235f3ec8147f758f20db8ae24e4d3e88",
   "events.py": "c5a64ca6dfdac31a58962b3ebf641f1759dd456715f10c5e151864858945117e",
-  "identity_client.py": "90b1cf98617cb0a397855def859d6f9587fbb2da63435123b9e46fc47af9c28b",
-  "oidc.py": "77c9553f71661d0b54a21f22bce05185325d9105c66f7a57abb0d8137c860619",
+  "identity_client.py": "ef4af46cd6b01a7da870d2f25d860e55ea3642a4c63fd5a068b54b201bd4c736",
+  "oidc.py": "e5cf93d74cb4723e1f0ac3b4055b532d1250f9721ba85dcd1ebf38e7ff56110d",
   "standard.py": "2073cd0062a3334d60124238a2ade6cdfa2704950ddabfe373b5fc5d59c9ead4",
-  "tokens.py": "d97f61302d210514e4d602b065fbb8e70dca1ce847dd3ee344cb9095ff4a2dbc",
+  "tokens.py": "69d34352ecbc237427a85335c5fe6077f082afd3d30abb9b51dcd27174e263c9",
+  "ui_config.py": "fad7ccd3f2b35afe41536a1fe1e8d936f3e43d2e9959f1ea5dbe4c07fd5b30bc",
+  "ui_schema.py": "fbd58c8e2f6f7d650032dfd0bdbf88a509356dd2ec07ca7e82ab3382dfec074d",
   "vendoring.py": "b2ca263e33dfef234be742d14bfe60d9653a3d011ec41a0f5721e72a5a6f81b5"
  }
 }

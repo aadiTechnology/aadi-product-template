@@ -6,14 +6,17 @@ from a token: Identity is the only sign-in (Aadi_Service_Standard_v1.md section 
 a record for them. Native pattern: use Identity's person id (sub) and company id (tid) directly as your keys (ADR-004).
 """
 import html
+import json
 import logging
 import time
+from pathlib import Path
 
 import jwt
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
-from aadi_platform import events, standard
+from aadi_platform import events, standard, ui_config
 from aadi_platform.identity_client import IdentityClient
 from aadi_platform.oidc import RelyingParty, SignInError
 
@@ -24,9 +27,9 @@ log = logging.getLogger("template")
 SESSION_COOKIE, TX_COOKIE = "session", "sso_tx"
 
 
-def create_app(settings: Settings | None = None, store: Store | None = None, rp: RelyingParty | None = None, identity: IdentityClient | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, store: Store | None = None, rp: RelyingParty | None = None, identity: IdentityClient | None = None, web_dir: Path | None | str = "auto") -> FastAPI:
     s = settings or Settings.from_env()
-    store = store or Store(s.allowed_emails)
+    store = store or Store(s.allowed_emails, s.admin_emails)
     rp = rp or RelyingParty(s.issuer, s.client_id, f"{s.base_url}/auth/callback", s.session_secret, s.product_key, client_secret=s.client_secret)
     identity = identity or IdentityClient(s.issuer, s.service_client_id, s.service_client_secret, s.product_secret, correlation_id=standard.current_correlation_id)
     standard.setup_json_logging(s.product_key)
@@ -122,6 +125,53 @@ def create_app(settings: Settings | None = None, store: Store | None = None, rp:
         except events.EventError as e:
             return fail(e.status, "bad_event", str(e))
 
+    # ---- the company's look and feel (Aadi UI kit). In a product with a database use aadi_org.uiconfig (same routes, same validation, stored per company).
+    def signed_in(request: Request):
+        got, why = current_person(request)
+        return got, (None if got else fail(401 if why == "not signed in" else 403, "unauthenticated" if why == "not signed in" else "forbidden", why))
+
+    @app.get("/api/ui-config")
+    def get_ui_config(request: Request):
+        got, err = signed_in(request)
+        if err:
+            return err
+        sess, person = got
+        return {"config": store.ui_config.get(sess["tid"], {}), "schema_version": ui_config.SCHEMA["schemaVersion"], "can_edit": person["role"] == "admin"}
+
+    @app.put("/api/ui-config")
+    async def put_ui_config(request: Request):
+        got, err = signed_in(request)
+        if err:
+            return err
+        sess, person = got
+        if person["role"] != "admin":
+            return fail(403, "forbidden", "Only an administrator can change the company look.")
+        raw = await request.body()
+        if len(raw) > ui_config.MAX_BYTES:
+            return fail(413, "too_large", "That configuration is too large.")
+        try:
+            body = json.loads(raw or b"null")
+        except ValueError:
+            return fail(400, "bad_request", "The request is not valid JSON.")
+        cfg = body.get("config") if isinstance(body, dict) else None
+        if not isinstance(cfg, dict):
+            return fail(422, "invalid", 'Send {"config": {...}}.')
+        problems = ui_config.validate("tenant", cfg)
+        if problems:
+            return fail(422, "invalid", ui_config.problems_text(problems))
+        store.ui_config[sess["tid"]] = cfg
+        return {"config": cfg, "schema_version": ui_config.SCHEMA["schemaVersion"], "can_edit": True}
+
+    @app.delete("/api/ui-config", status_code=204)
+    def reset_ui_config(request: Request):
+        got, err = signed_in(request)
+        if err:
+            return err
+        sess, person = got
+        if person["role"] != "admin":
+            return fail(403, "forbidden", "Only an administrator can change the company look.")
+        store.ui_config.pop(sess["tid"], None)
+
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request, sign_in_error: str = ""):
         got, why = current_person(request)
@@ -136,6 +186,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None, rp:
                 f"<p id=who>Signed in as <b>{html.escape(sess['name'])}</b> ({html.escape(sess['email'])}) in company <b>{html.escape(sess['slug'])}</b>, role {html.escape(person['role'])}.</p>"
                 f"<p id=plan>Plan features: {html.escape(feats)}</p><p><a id=signout href=/auth/logout>Sign out</a></p>")
 
+    dist = Path(__file__).resolve().parents[1] / "frontend" / "dist" if web_dir == "auto" else web_dir
+    if dist is not None and Path(dist).is_dir():  # the built web app (Aadi UI kit): served for every address the API does not own, so the page works after a reload on any screen
+        app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != "/"]
+        app.mount("/", StaticFiles(directory=dist, html=True), name="web")
     return app
 
 

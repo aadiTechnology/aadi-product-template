@@ -19,4 +19,6 @@ services:
       - IDENTITY_SERVICE_CLIENT_SECRET=${IDENTITY_SERVICE_CLIENT_SECRET:-}
       - SESSION_SECRET=${SESSION_SECRET:?set SESSION_SECRET (32+ random characters)}
       - SESSION_MINUTES=${SESSION_MINUTES:-60}
+      - ALLOWED_EMAILS=${ALLOWED_EMAILS:-}
+      - ADMIN_EMAILS=${ADMIN_EMAILS:-}
       # DATABASE_URL=postgresql+psycopg://<product login>:<password>@<standalone postgres host>:5432/<product database>   (when you add a database)
