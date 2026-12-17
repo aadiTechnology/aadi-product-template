@@ -17,6 +17,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from aadi_org import tenancy
+from aadi_org.caps import Access
+from aadi_org.router import Principal, create_org_router
 from aadi_org.uiconfig import UI_CAPABILITY, create_ui_config_router
 from aadi_platform import events, standard
 from sqlalchemy import create_engine
@@ -29,6 +31,7 @@ from . import schema
 from .config import Settings
 from .models import Base, TenantUiConfig
 from .notes import create_notes_router
+from .org import CATALOG, M
 from .store import Store
 
 log = logging.getLogger("template")
@@ -37,11 +40,18 @@ SESSION_COOKIE, TX_COOKIE = "session", "sso_tx"
 
 def create_app(settings: Settings | None = None, store: Store | None = None, rp: RelyingParty | None = None, identity: IdentityClient | None = None, web_dir: Path | None | str = "auto") -> FastAPI:
     s = settings or Settings.from_env()
-    store = store or Store(s.allowed_emails, s.admin_emails)
     rp = rp or RelyingParty(s.issuer, s.client_id, f"{s.base_url}/auth/callback", s.session_secret, s.product_key, client_secret=s.client_secret)
     identity = identity or IdentityClient(s.issuer, s.service_client_id, s.service_client_secret, s.product_secret, correlation_id=standard.current_correlation_id)
     standard.setup_json_logging(s.product_key)
+    engine = create_engine(s.database_url, **({"poolclass": StaticPool, "connect_args": {"check_same_thread": False}} if s.database_url.startswith("sqlite") else {"pool_pre_ping": True}))
+    SessionLocal = sessionmaker(engine, expire_on_commit=False)
+    tenancy.install_guard(Base)
+    if s.database_url.startswith("sqlite"):
+        schema.create_schema(engine)  # tests; a real database is created by python -m app.schema (and Alembic once tables change)
+    store = store or Store(SessionLocal)
+    app_state_store = store
     app = FastAPI(title=f"{s.product_key} (from the Aadi product template)", docs_url=None, redoc_url=None)
+    app.state.store, app.state.session_factory = app_state_store, SessionLocal
     receiver = events.EventReceiver(s.webhook_secret, store.seen_event, {
         "membership.suspended": store.suspend_event, "membership.removed": store.suspend_event, "membership.reactivated": store.restore_event,
         "user.suspended": store.suspend_event, "user.reactivated": store.restore_event, "subscription.changed": store.subscription_event,
@@ -120,7 +130,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, rp:
         if got is None:
             return fail(401 if why == "not signed in" else 403, "unauthenticated" if why == "not signed in" else "forbidden", why)
         sess, person = got
-        return {"person": sess["sub"], "email": sess["email"], "name": sess["name"], "company": sess["tid"], "company_slug": sess["slug"], "role": person["role"],
+        return {"person": sess["sub"], "email": sess["email"], "name": sess["name"], "company": sess["tid"], "company_slug": sess["slug"], "role": person["role"], "caps": person["caps"],
                 "entitlement": identity.entitlements(sess["tid"]) if identity.enabled else None}
 
     @app.post("/identity/events")
@@ -133,42 +143,46 @@ def create_app(settings: Settings | None = None, store: Store | None = None, rp:
         except events.EventError as e:
             return fail(e.status, "bad_event", str(e))
 
-    # ---- database, tenant isolation, company look and feel (all from the kits)
-    engine = create_engine(s.database_url, **({"poolclass": StaticPool, "connect_args": {"check_same_thread": False}} if s.database_url.startswith("sqlite") else {"pool_pre_ping": True}))
-    SessionLocal = sessionmaker(engine, expire_on_commit=False)
-    tenancy.install_guard(Base)
-    if s.database_url.startswith("sqlite"):
-        schema.create_schema(engine)  # tests; a real database is created by migrations
-
+    # ---- who is signed in, what they may do, and tenant isolation (all from the kits)
     @dataclass
     class Who:
         tenant_id: str
         user_id: str
         email: str
         role: str
+        access: Access
 
         def can(self, cap: str) -> bool:
-            return self.role == "admin"  # demo roles; a real product uses the org kit's roles and capabilities
+            return self.access.has(cap)
 
-    def user(request: Request) -> Who:
-        got, why = current_person(request)
-        if got is None:
-            raise HTTPException(401 if why == "not signed in" else 403, why)
-        sess, person = got
-        return Who(sess["tid"], sess["sub"], sess["email"], person["role"])
+    def principal(request: Request) -> Principal:
+        """Who is signed in (the session), before any account check. A company whose subscription is not active is refused here, for every route."""
+        sess = session_of(request)
+        if not sess:
+            raise HTTPException(401, "not signed in")
+        if not store.company_open(sess["tid"]):
+            raise HTTPException(403, "no active access")
+        return Principal(user_id=sess["sub"], tenant_id=sess["tid"], email=sess.get("email", ""), name=sess.get("name", ""), identity_id=sess["sub"])
+
+    def user(request: Request, p: Principal = Depends(principal)) -> Who:
+        person = store.person(p.user_id, p.tenant_id)  # checked on EVERY request: a suspension takes effect at once
+        if person is None or person["status"] != "active":
+            raise HTTPException(403, "no active access")
+        return Who(p.tenant_id, p.user_id, p.email, person["role"], Access(person["caps"]))
 
     def manager(u: Who = Depends(user)) -> Who:
         if not u.can(UI_CAPABILITY.key):
             raise HTTPException(403, "Only an administrator can change the company look.")
         return u
 
-    def get_db(u: Who = Depends(user)):
+    def get_db(p: Principal = Depends(principal)):
         with SessionLocal() as db:
-            tenancy.scope(db, u.tenant_id)  # from here every query is limited to the signed-in company
+            tenancy.scope(db, p.tenant_id)  # from here every query is limited to the signed-in company
             yield db
 
     app.include_router(create_ui_config_router(get_db=get_db, user=user, manager=manager, Model=TenantUiConfig), prefix="/api")
     app.include_router(create_notes_router(get_db, user), prefix="/api")
+    app.include_router(create_org_router(get_db=get_db, principal=principal, M=M, catalog=CATALOG), prefix="/api")  # people, departments, roles, activity: /api/org/*
 
     @app.exception_handler(HTTPException)
     async def http_error(_, exc: HTTPException):

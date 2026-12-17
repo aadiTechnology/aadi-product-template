@@ -2,7 +2,7 @@ export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) { super(message); this.status = status; }
 }
-export interface Me { person: string; email: string; name: string; company: string; company_slug: string; role: string }
+export interface Me { person: string; email: string; name: string; company: string; company_slug: string; role: string; caps: string[] }
 export interface Note { id: string; author: string; body: string; created_at: string }
 export interface UiConfigResponse { config: import("@aadi/theme-engine").UiConfig; schema_version: number; can_edit: boolean }
 

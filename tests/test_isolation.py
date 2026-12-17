@@ -13,7 +13,6 @@ from aadi_platform.tokens import TokenVerifier
 from app import schema
 from app.main import create_app
 from app.models import Base, Note
-from app.store import Store
 from tests.test_template import ISSUER, SECRET, jwks, settings, sign_in, tok
 
 
@@ -24,10 +23,10 @@ def client(db_url, tid, email, sub):
         base = {"sub": sub, "email": email, "name": email.split("@")[0], "tid": tid, "tenant_slug": tid, "sid": "s", "ep": 0}
         return httpx.Response(200, json={"id_token": tok({**base, "aud": "demo-web", "nonce": nonce["n"]}), "access_token": tok({**base, "aud": "demo"})})
 
-    s = settings(database_url=db_url, allowed_emails=("ann@a.test", "bob@a.test", "zed@b.test"), admin_emails=("ann@a.test", "zed@b.test"))
+    s = settings(database_url=db_url)
     rp = RelyingParty(ISSUER, "demo-web", "http://app.test/auth/callback", SECRET, "demo", http=httpx.Client(transport=httpx.MockTransport(token_endpoint)),
                       verifier=TokenVerifier(ISSUER, "demo-web", fetch=lambda url: jwks()))
-    c = TestClient(create_app(s, Store(s.allowed_emails, s.admin_emails), rp, web_dir=None), follow_redirects=False)
+    c = TestClient(create_app(s, None, rp, web_dir=None), follow_redirects=False)
     assert sign_in(c, nonce).headers["location"] == "/"
     return c
 
@@ -35,7 +34,10 @@ def client(db_url, tid, email, sub):
 @pytest.fixture()
 def two(tmp_path):
     url = f"sqlite:///{tmp_path / 'p.db'}"
-    return client(url, "A", "ann@a.test", "u1"), client(url, "B", "zed@b.test", "u9"), client(url, "A", "bob@a.test", "u2"), url
+    ann = client(url, "A", "ann@a.test", "u1")  # first person of company A: administrator
+    zed = client(url, "B", "zed@b.test", "u9")  # first person of company B: administrator
+    assert ann.post("/api/org/users", json={"email": "bob@a.test", "name": "Bob"}).status_code in (200, 201)  # an administrator adds Bob, as a member
+    return ann, zed, client(url, "A", "bob@a.test", "u2"), url
 
 
 def test_a_company_never_sees_or_touches_anothers_notes(two):

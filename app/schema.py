@@ -18,6 +18,7 @@ def grant_to_app_login(engine, login: str) -> None:
     with engine.begin() as c:
         c.execute(text(f'GRANT USAGE ON SCHEMA public TO "{login}"'))
         c.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{login}"'))
+        c.execute(text(f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{login}"'))  # the activity log's counter
 
 
 if __name__ == "__main__":  # python -m app.schema: run with the OWNER login in DATABASE_ADMIN_URL; the product itself runs with DATABASE_URL

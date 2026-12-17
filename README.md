@@ -6,6 +6,7 @@ The starting point for every new Aadi product (for example **Digital Marketing**
 |---|---|
 | Sign in through Aadi Identity (OIDC, PKCE) | `aadi_platform.oidc.RelyingParty` (the kit), routes in `app/main.py` |
 | A session, with the membership **checked on every request** | `current_person()`: a suspension takes effect on the next click |
+| People and roles (organization kit): first person is the administrator, others are added by email, roles and capabilities per company, activity log | `app/org.py`, `app/store.py`, `/api/org/*`, the People and roles page |
 | Refuses a person the product has no record for; never creates a person, role or company from a token | `store.link()` returns `None` |
 | Identity change events (signed, replay-safe, idempotent) | `POST /identity/events`, `aadi_platform.events.EventReceiver` |
 | What the company may use (plan, features, limits) | `identity.entitlements(company)`, cached 5 minutes |
@@ -24,7 +25,7 @@ Proven end to end against a real running Identity (`architecture-program/ops/e2e
 2. **Pick the pattern** (ADR-004): a new product uses **Native**: Identity's person id (`sub`) and company id (`tid`) ARE your keys. Put `tenant_id NOT NULL` on every table, filter in one place, add PostgreSQL row-level security, and write cross-tenant tests (Product Onboarding Checklist, section Tenant isolation).
 3. **Tenant isolation that fails closed (already wired):** `app/main.py` installs `aadi_org.tenancy.install_guard(Base)` and scopes each request's session to the signed-in company. Every query then filters by the signed-in company automatically (a query with no company set raises instead of leaking), a row for another company cannot be saved, and `enable_rls` adds PostgreSQL row-level security as a second wall. `tests/test_isolation.py` has the cross-company tests and the PostgreSQL policy test: keep them and add one per new table.
 4. **Database logins (needed for row-level security):** the owner login (`DATABASE_ADMIN_URL`) creates tables and grants rights on start (`python -m app.schema`; Alembic once tables change); the product runs as an ordinary login with `GRANT USAGE ON SCHEMA public` and `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES`. Never run the product as the owner or a superuser: both skip the policy. `docs/NEW_PRODUCT_PROOF.md` shows the whole path on a sample feature (notes) and what is still open.
-5. **Replace `app/store.py`** (people, roles) with your database. Keep its three rules (no person created from a token, restrict-only events, each event applied once).
+5. **People and roles are already wired** (`app/org.py`, `app/store.py`, from aadi-org-kit): the first person of a company to sign in becomes its administrator, everyone else is added by an administrator on the People and roles page, roles hold capabilities, and a suspension or a closed subscription from Identity stops a person on their next request. Edit `CAPABILITIES` and `ROLES` in `app/org.py` for your product, and keep the three rules in `app/store.py` (no person created from a token, restrict-only events, each event applied once).
 6. **Database:** a new database and login on the standalone PostgreSQL resource (`aadi-platform-postgres` in Coolify). Never put tables in the `postgres` database.
 7. **Register in Identity** (platform admin): the product (key, initiate URL = `<app>/auth/login`), an OAuth client (`<key>-web`, redirect `<app>/auth/callback`, logout return `<app>/`), the product's webhook URL (`<app>/identity/events`) and secret, and, to call Identity, a service client for audience `Aadi Identity` (scopes you need: `identity:enrol`, `identity:remove`, `identity:seats`, `identity:snapshot`, `identity:entitlements`).
 8. **Plans:** define the product's plans and features in Identity (`/admin` > Plans). Check `features` in your code through `identity.entitlements`.
@@ -46,5 +47,5 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m pytest -q
 # against a local Identity (see platform ops/staging_gate.ps1):
 IDENTITY_ISSUER=http://localhost:8010 IDENTITY_CLIENT_ID=<key>-web APP_BASE_URL=http://localhost:8400 SESSION_SECRET=<32+ chars> APP_ENV=development \
-  ALLOWED_EMAILS=you@example.com .venv/Scripts/python -m uvicorn app.main:factory --factory --port 8400
+  DATABASE_URL=sqlite:///dev.db .venv/Scripts/python -m uvicorn app.main:factory --factory --port 8400
 ```

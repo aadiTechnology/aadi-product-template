@@ -1,67 +1,99 @@
-"""DEMO store (in memory). A real product replaces this with its database. The rules it shows are the ones every product must keep:
- * never create a person, a role or a company from a token: ``link`` returns None for someone this product has no record for;
- * events only RESTRICT (suspend) or restore what an explicit event says; a suspended person is refused on their next request;
+"""Who the product knows (people and roles from the organization kit), the company's open or closed state, and Identity events: all in the database.
+
+Rules every product keeps, and the tests prove:
+ * a person Identity vouches for is refused until THIS product has a record for them: an administrator added them by email, or they are the first person of
+   a company (the administrator);
+ * events only RESTRICT (suspend, close) or restore what an explicit event says; a suspended person is refused on their next request;
  * an event id is applied once.
-In a real product ``seen_event`` writes the id in the same transaction as the change."""
+Each method opens its own session and says which company it works in: ``scope`` for one company, ``unscoped`` only where an event or a sign-in must look across
+companies."""
 from __future__ import annotations
+
+from aadi_org import tenancy
+from aadi_org.service import OrgError, OrgService
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from .models import ClosedCompany, ProcessedEvent
+from .org import CATALOG, M
 
 
 class Store:
-    def __init__(self, allowed_emails: tuple[str, ...] = (), admin_emails: tuple[str, ...] = ()):
-        self.allowed = {e.lower() for e in allowed_emails}
-        self.admins = {e.lower() for e in admin_emails}
-        self.ui_config: dict[str, dict] = {}  # company -> look and feel (a real product stores this with aadi_org.uiconfig)
-        self.people: dict[tuple[str, str], dict] = {}  # (company, Identity person id) -> record
-        self.closed_companies: set[str] = set()
-        self.seen: set[str] = set()
+    def __init__(self, session_factory):
+        self.Session = session_factory
+
+    def _person(self, svc: OrgService, m) -> dict:
+        role = svc.db.get(M.Role, m.role_id)
+        return {"email": m.email, "name": m.name, "role": role.key if role else "", "status": m.status, "caps": list(role.caps or []) if role else []}
 
     def link(self, sub: str, tid: str, email: str, name: str) -> dict | None:
-        key = (tid, sub)
-        if key not in self.people:
-            if email.lower() not in self.allowed:  # the product has no record of this person: refuse
+        """At sign-in. None when the product has no record for this person."""
+        with self.Session() as db:
+            tenancy.scope(db, tid)
+            svc = OrgService(db, M, CATALOG)
+            try:
+                m = svc.resolve(tid, sub, email, name, sub)
+            except OrgError:
+                db.commit()
                 return None
-            self.people[key] = {"email": email.lower(), "name": name, "role": "admin" if email.lower() in self.admins else "member", "status": "active"}
-        return self.people[key]
+            db.commit()
+            return self._person(svc, m) if m is not None else None
 
     def person(self, sub: str, tid: str) -> dict | None:
-        return self.people.get((tid, sub))
+        with self.Session() as db:
+            tenancy.scope(db, tid)
+            svc = OrgService(db, M, CATALOG)
+            m = svc.member_for(tid, sub)
+            return self._person(svc, m) if m is not None else None
 
     def company_open(self, tid: str) -> bool:
-        return tid not in self.closed_companies
+        with self.Session() as db:
+            tenancy.scope(db, tid)
+            return db.get(ClosedCompany, tid) is None
 
     def seen_event(self, event_id: str) -> bool:
-        dup = event_id in self.seen
-        self.seen.add(event_id)
-        return dup
+        with self.Session() as db, tenancy.unscoped(db):
+            db.add(ProcessedEvent(id=event_id))
+            try:
+                db.commit()
+            except IntegrityError:
+                return True
+            return False
 
-    def _people_of(self, ev: dict):
+    def _set_status(self, ev: dict, frm: str, to: str) -> str:
         user = (ev.get("user") or {}).get("id")
         tenant = (ev.get("tenant") or {}).get("id")
-        return [(k, p) for k, p in self.people.items() if k[1] == user and (tenant is None or k[0] == tenant)]
+        if not user:
+            return "no change"
+        with self.Session() as db, tenancy.unscoped(db):
+            stmt = select(M.Member).where(M.Member.user_id == str(user), M.Member.status == frm)
+            if tenant:
+                stmt = stmt.where(M.Member.tenant_id == tenant)
+            rows = db.scalars(stmt).all()
+            for m in rows:
+                m.status = to
+            db.commit()
+            return "applied" if rows else "no change"
 
     def suspend_event(self, ev: dict) -> str:
-        changed = False
-        for _, p in self._people_of(ev):
-            if p["status"] == "active":
-                p["status"], changed = "suspended", True
-        return "applied" if changed else "no change"
+        return self._set_status(ev, "active", "suspended")
 
-    def restore_event(self, ev: dict) -> str:
-        changed = False
-        for _, p in self._people_of(ev):
-            if p["status"] == "suspended":  # only what was suspended, only on an explicit reactivation
-                p["status"], changed = "active", True
-        return "applied" if changed else "no change"
+    def restore_event(self, ev: dict) -> str:  # only what was suspended, only on an explicit reactivation
+        return self._set_status(ev, "suspended", "active")
 
     def subscription_event(self, ev: dict) -> str:
         tid = (ev.get("tenant") or {}).get("id")
         status = (ev.get("subscription") or {}).get("status") or (ev.get("tenant") or {}).get("status")
         if not tid or not status:
             return "no change"
-        if status in ("active", "trial") and tid in self.closed_companies:
-            self.closed_companies.discard(tid)
-            return "applied"
-        if status not in ("active", "trial") and tid not in self.closed_companies:
-            self.closed_companies.add(tid)
-            return "applied"
-        return "no change"
+        with self.Session() as db, tenancy.unscoped(db):
+            row = db.get(ClosedCompany, tid)
+            if status in ("active", "trial") and row is not None:
+                db.delete(row)
+                db.commit()
+                return "applied"
+            if status not in ("active", "trial") and row is None:
+                db.add(ClosedCompany(tenant_id=tid))
+                db.commit()
+                return "applied"
+            return "no change"

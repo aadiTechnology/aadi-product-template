@@ -15,8 +15,6 @@ class Settings:
     product_secret: str = ""  # the older shared secret for calling Identity (fallback while moving to a service client)
     service_client_id: str = ""  # an Identity service client for audience identity (enrol, remove, seats, snapshot, entitlements)
     service_client_secret: str = ""
-    allowed_emails: tuple[str, ...] = ()  # DEMO ONLY: who this template knows. Replace the store with your database.
-    admin_emails: tuple[str, ...] = ()  # DEMO ONLY: who may change the company look (role "admin"). A real product uses roles from the org kit.
     database_url: str = "sqlite://"  # postgresql+psycopg://<product login>:<password>@<host>:5432/<database>; sqlite only for tests
     session_minutes: int = 60  # shorter than a local session so removals bite sooner
 
@@ -27,8 +25,6 @@ class Settings:
                 client_secret=e.get("IDENTITY_CLIENT_SECRET", ""), base_url=e.get("APP_BASE_URL", "").rstrip("/"), session_secret=e.get("SESSION_SECRET", ""),
                 webhook_secret=e.get("IDENTITY_WEBHOOK_SECRET", ""), product_secret=e.get("IDENTITY_PRODUCT_SECRET", ""),
                 service_client_id=e.get("IDENTITY_SERVICE_CLIENT_ID", ""), service_client_secret=e.get("IDENTITY_SERVICE_CLIENT_SECRET", ""),
-                allowed_emails=tuple(x.strip().lower() for x in e.get("ALLOWED_EMAILS", "").split(",") if x.strip()),
-                admin_emails=tuple(x.strip().lower() for x in e.get("ADMIN_EMAILS", "").split(",") if x.strip()),
                 database_url=e.get("DATABASE_URL", "sqlite://"),
                 session_minutes=int(e.get("SESSION_MINUTES", "60")))
         problems = []

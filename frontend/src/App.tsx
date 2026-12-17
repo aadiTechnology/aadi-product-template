@@ -3,10 +3,11 @@ import { resolve, type UiConfig } from "@aadi/theme-engine";
 import { AadiProvider, AppShell, Button, PageHeader, Section } from "@aadi/web-ui";
 import AppearancePage from "./Appearance";
 import NotesPage from "./Notes";
+import OrgAdmin from "./aadi-org/OrgAdmin";
 import { api, ApiError, Me } from "./api";
 
 /** Pages: add one entry here and one line in the render below. The shell, menu (drawer on phones), company theme and sign-in come from the Aadi kits. */
-type Page = "home" | "notes" | "appearance";
+type Page = "home" | "notes" | "people" | "appearance";
 
 function SignedOut({ reason }: { reason: string }) {
   return (
@@ -31,7 +32,9 @@ export default function App() {
   useEffect(() => { if (me) api.uiConfig().then((r) => { setTenantUi(r.config); setCanStyle(r.can_edit); }).catch(() => undefined); }, [me]);
   const { config } = resolve({ tenant: tenantUi });
   if (!me) return <AadiProvider config={config}>{reason ? <SignedOut reason={reason} /> : <main style={{ padding: 24 }}><p>Loading...</p></main>}</AadiProvider>;
-  const nav = [{ key: "home", label: "Home" }, { key: "notes", label: "Notes" }, ...(canStyle ? [{ key: "appearance", label: "Appearance" }] : [])];
+  // What a person sees comes from their role's capabilities (/api/me caps). The server checks again on every call: hiding a page is only convenience.
+  const nav = [{ key: "home", label: "Home" }, ...(me.caps.includes("notes.view") ? [{ key: "notes", label: "Notes" }] : []),
+    ...(me.caps.includes("org.users.view") ? [{ key: "people", label: "People and roles" }] : []), ...(canStyle ? [{ key: "appearance", label: "Appearance" }] : [])];
   return (
     <AadiProvider config={config}>
       <AppShell nav={nav} current={page} onNavigate={(k) => setPage(k as Page)} userLabel={me.name || me.email} headerActions={<Button variant="text" href="/auth/logout">Sign out</Button>}>
@@ -42,6 +45,8 @@ export default function App() {
           </>
         )}
         {page === "notes" && <NotesPage />}
+        {/* People and roles comes from the organization kit, with its own markup; the styles are scoped to .legacy in styles.css. */}
+        {page === "people" && <div className="legacy"><OrgAdmin base="/api" title="People and roles" /></div>}
         {page === "appearance" && canStyle && <AppearancePage current={tenantUi} onSaved={setTenantUi} />}
       </AppShell>
     </AadiProvider>

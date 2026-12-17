@@ -1,0 +1,30 @@
+/* Pages that have not moved to the Aadi UI kit yet (attendance, leave, payroll, holidays, designations, people and roles) keep these styles, scoped to .legacy so they cannot touch kit components. */
+:root { --bg: #f6f7fb; --card: #fff; --ink: #1c2540; --muted: #5d6785; --line: #dfe3ee; --accent: #2457d6; --ok: #1b7f4b; --warn: #a56a00; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #11172a; --card: #1a2240; --ink: #e8ecf8; --muted: #9aa5c6; --line: #2b3560; --accent: #6f9bff; --ok: #5bd08c; --warn: #f0b94a; }
+}
+* { box-sizing: border-box; }
+.spacer { flex: 1; }
+.btn { display: inline-block; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+.legacy .card { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.legacy .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.legacy label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.legacy input, .legacy select, .legacy textarea { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); min-width: 160px; }
+.legacy textarea { min-width: 320px; }
+.legacy button.primary { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; min-height: 44px; font: inherit; cursor: pointer; }
+.legacy button.link { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; padding: 8px 4px; }
+.legacy button:disabled { opacity: .5; cursor: default; }
+.legacy .tablewrap { overflow-x: auto; }
+.legacy table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.legacy th, .legacy td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.legacy th { color: var(--muted); font-weight: 600; }
+.legacy tr.pick { cursor: pointer; }
+.legacy tr.pick:hover td { background: var(--bg); }
+.legacy .chip { display: inline-block; padding: 2px 8px; border-radius: 12px; border: 1px solid var(--line); font-size: 12px; margin-right: 4px; }
+.legacy .chip.approved { color: var(--ok); border-color: var(--ok); }
+.legacy .chip.in_review, .legacy .chip.changes_required { color: var(--warn); border-color: var(--warn); }
+.legacy .err { color: #c0392b; margin: 8px 0; }
+.legacy .muted { color: var(--muted); }
+.legacy .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.legacy table { display: block; overflow-x: auto; max-width: 100%; }
+@media (max-width: 640px) { .legacy input, .legacy select, .legacy textarea { min-width: 0; width: 100%; font-size: 16px; } .legacy .row > label { width: 100%; } }

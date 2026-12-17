@@ -15,7 +15,6 @@ from aadi_platform.oidc import RelyingParty
 from aadi_platform.tokens import TokenVerifier
 from app.config import Settings
 from app.main import create_app
-from app.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 ISSUER = "https://id.test"
@@ -36,12 +35,11 @@ def tok(claims):
 
 
 def settings(**over):
-    base = dict(product_key="demo", issuer=ISSUER, client_id="demo-web", client_secret="", base_url="http://app.test", session_secret=SECRET, webhook_secret=HOOK,
-                allowed_emails=("ann@example.com", "bob@example.com"), admin_emails=("ann@example.com",))
+    base = dict(product_key="demo", issuer=ISSUER, client_id="demo-web", client_secret="", base_url="http://app.test", session_secret=SECRET, webhook_secret=HOOK)
     return Settings(**{**base, **over})
 
 
-def build(person=("u1", "Ann@Example.com", "Ann")):
+def build(person=("u1", "Ann@Example.com", "Ann"), db_url="sqlite://"):
     sub, email, name = person
     nonce = {}
 
@@ -49,11 +47,11 @@ def build(person=("u1", "Ann@Example.com", "Ann")):
         base = {"sub": sub, "email": email, "name": name, "tid": "t1", "tenant_slug": "acme", "sid": "s1", "ep": 0}
         return httpx.Response(200, json={"id_token": tok({**base, "aud": "demo-web", "nonce": nonce["n"]}), "access_token": tok({**base, "aud": "demo"})})
 
-    s = settings()
+    s = settings(database_url=db_url)
     rp = RelyingParty(ISSUER, "demo-web", "http://app.test/auth/callback", SECRET, "demo", http=httpx.Client(transport=httpx.MockTransport(token_endpoint)),
                       verifier=TokenVerifier(ISSUER, "demo-web", fetch=lambda url: jwks()))
-    store = Store(s.allowed_emails, s.admin_emails)
-    return TestClient(create_app(s, store, rp, web_dir=None), follow_redirects=False), store, nonce
+    app = create_app(s, None, rp, web_dir=None)
+    return TestClient(app, follow_redirects=False), app.state.store if hasattr(app.state, "store") else None, nonce
 
 
 def sign_in(c, nonce):
@@ -98,11 +96,15 @@ def test_full_sign_in_gives_a_session_and_the_person_page():
     assert "Signed in as <b>Ann</b>" in page and "company <b>acme</b>" in page
 
 
-def test_a_person_identity_vouches_for_but_this_product_does_not_know_is_refused():
-    c, store, nonce = build(person=("u9", "stranger@example.com", "Stranger"))
-    r = sign_in(c, nonce)
+def test_a_person_identity_vouches_for_but_this_product_does_not_know_is_refused(tmp_path):
+    url = f"sqlite:///{tmp_path / 'p.db'}"
+    ann, _, n1 = build(db_url=url)
+    sign_in(ann, n1)  # the first person of a company becomes its administrator
+    stranger, _, n2 = build(person=("u9", "stranger@example.com", "Stranger"), db_url=url)
+    r = sign_in(stranger, n2)
     assert r.status_code == 303 and r.headers["location"] == "/?sign_in_error=no_access"
-    assert c.get("/api/me").status_code == 401 and not store.people  # no session, and no person was created from the token
+    assert stranger.get("/api/me").status_code == 401  # no session
+    assert [u["email"] for u in ann.get("/api/org/users").json()] == ["ann@example.com"]  # and no person was created from the token
 
 
 def test_forged_or_stale_callbacks_are_refused():
@@ -158,7 +160,7 @@ def test_events_must_be_signed_and_well_formed():
 
 
 def test_events_are_off_without_a_secret():
-    c = TestClient(create_app(settings(webhook_secret=""), Store(), None), follow_redirects=False)
+    c = TestClient(create_app(settings(webhook_secret=""), None, None), follow_redirects=False)
     assert c.post("/identity/events", content="{}").status_code == 404
 
 
@@ -193,5 +195,5 @@ def test_only_an_administrator_changes_the_company_look_and_it_is_checked():
 def test_the_built_web_app_is_served_when_it_exists(tmp_path):
     (tmp_path / "index.html").write_text("<title>web app</title>", encoding="utf-8")
     s = settings()
-    c = TestClient(create_app(s, Store(s.allowed_emails, s.admin_emails), web_dir=tmp_path), follow_redirects=False)
+    c = TestClient(create_app(s, None, web_dir=tmp_path), follow_redirects=False)
     assert "web app" in c.get("/").text and c.get("/health").json()["status"] == "ok" and c.get("/api/me").status_code == 401

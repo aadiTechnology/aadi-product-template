@@ -27,4 +27,18 @@ class Note(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ProcessedEvent(Base):
+    """An Identity change event already applied (each is applied once). Not company data: no tenant_id."""
+    __tablename__ = "processed_events"
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ClosedCompany(Base):
+    """A company whose subscription is not active: its people are refused until Identity says it is active again."""
+    __tablename__ = "closed_companies"
+    tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 TenantUiConfig = build_ui_model(Base)  # the company's look and feel (same table and routes in every product)
