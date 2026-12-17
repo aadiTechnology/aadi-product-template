@@ -15,6 +15,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY aadi_platform ./aadi_platform
 COPY aadi_org ./aadi_org
 COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini .
 COPY --from=web /web/dist ./frontend/dist
 RUN useradd --system --no-create-home app && chown -R app /srv
 USER app

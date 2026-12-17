@@ -67,7 +67,7 @@ def test_sign_in_and_events_work_under_row_level_security():
         pytest.skip("no PostgreSQL test server")
     owner_url = PG.rsplit("/", 1)[0] + "/sample_people_test"
     owner = create_engine(owner_url)
-    schema.create_schema(owner)
+    schema.migrate(owner_url)  # the same Alembic revisions production runs
     with owner.begin() as c:
         c.execute(text("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='sample_app') THEN CREATE ROLE sample_app LOGIN PASSWORD 'app'; END IF; END $$"))
     schema.grant_to_app_login(owner, "sample_app")

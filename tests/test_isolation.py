@@ -87,7 +87,7 @@ def test_row_level_security_on_a_real_database():
         pytest.skip("no PostgreSQL test server")
     owner_url = PG.rsplit("/", 1)[0] + "/sample_product_test"
     owner = create_engine(owner_url)
-    schema.create_schema(owner)
+    schema.migrate(owner_url)  # the same Alembic revisions production runs
     with owner.begin() as c:
         c.execute(text("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='sample_app') THEN CREATE ROLE sample_app LOGIN PASSWORD 'app'; END IF; END $$"))
         c.execute(text("GRANT USAGE ON SCHEMA public TO sample_app"))
