@@ -1,0 +1,17 @@
+{
+  "kind": "web",
+  "packages": {
+    "@aadi/design-tokens": "0.1.0",
+    "@aadi/theme-engine": "0.1.0",
+    "@aadi/web-ui": "0.1.0"
+  },
+  "files": {
+    "design-tokens/index.ts": "6a7f0e4854e108d17f5099dbbec330c1922ccb64eea6d79793957be464d48d85",
+    "theme-engine/index.ts": "c22995eb517eb1569e206aa4aac7419683ff795062f85706c20112f3faa2337e",
+    "theme-engine/schema.json": "1c7bc3ce297037f4ccf298b8570f707855bac79e6b230036932b6df9e0497ea5",
+    "web-ui/AadiProvider.tsx": "f99ec9d97a6fe179c73cc9cdb500d4ecd0e0538a7a5e9f34e87ac909abb98a45",
+    "web-ui/components.tsx": "101567e6a21c8b8a4b4dd69600b6905ba56159f04dae936c2e8e29086c1b17b5",
+    "web-ui/index.ts": "c47ae6c05eddc96aeb69d81d3b07838a31dd804fdf1dcab6a9a864a23694d475",
+    "web-ui/theme.ts": "cd081b8bc2f7f8d7c9c577f4f44eff55aec3b22287d7116b9aa0600689aab45c"
+  }
+}

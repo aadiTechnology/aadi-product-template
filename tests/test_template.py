@@ -37,7 +37,7 @@ def tok(claims):
 
 def settings(**over):
     base = dict(product_key="demo", issuer=ISSUER, client_id="demo-web", client_secret="", base_url="http://app.test", session_secret=SECRET, webhook_secret=HOOK,
-                allowed_emails=("ann@example.com",))
+                allowed_emails=("ann@example.com", "bob@example.com"), admin_emails=("ann@example.com",))
     return Settings(**{**base, **over})
 
 
@@ -52,8 +52,8 @@ def build(person=("u1", "Ann@Example.com", "Ann")):
     s = settings()
     rp = RelyingParty(ISSUER, "demo-web", "http://app.test/auth/callback", SECRET, "demo", http=httpx.Client(transport=httpx.MockTransport(token_endpoint)),
                       verifier=TokenVerifier(ISSUER, "demo-web", fetch=lambda url: jwks()))
-    store = Store(s.allowed_emails)
-    return TestClient(create_app(s, store, rp), follow_redirects=False), store, nonce
+    store = Store(s.allowed_emails, s.admin_emails)
+    return TestClient(create_app(s, store, rp, web_dir=None), follow_redirects=False), store, nonce
 
 
 def sign_in(c, nonce):
@@ -93,7 +93,7 @@ def test_full_sign_in_gives_a_session_and_the_person_page():
     assert r.status_code == 303 and r.headers["location"] == "/"
     assert "session=" in r.headers["set-cookie"] and "HttpOnly" in r.headers["set-cookie"]
     me = c.get("/api/me").json()
-    assert (me["email"], me["name"], me["company_slug"], me["role"]) == ("ann@example.com", "Ann", "acme", "member")
+    assert (me["email"], me["name"], me["company_slug"], me["role"]) == ("ann@example.com", "Ann", "acme", "admin")
     page = c.get("/").text
     assert "Signed in as <b>Ann</b>" in page and "company <b>acme</b>" in page
 
@@ -174,3 +174,41 @@ def test_unsafe_configuration_is_refused():
 
 def test_the_vendored_kit_is_exactly_the_recorded_version():
     assert vendoring.verify(ROOT / "aadi_platform") == [], "the kit copy was edited: change the kit and run tools/vendor.py install again"
+
+
+# ---- the company's look and feel ----
+def test_only_an_administrator_changes_the_company_look_and_it_is_checked():
+    c, store, nonce = build()
+    sign_in(c, nonce)  # Ann is an administrator (ADMIN_EMAILS)
+    assert c.get("/api/ui-config").json() == {"config": {}, "schema_version": 1, "can_edit": True}
+    ok = c.put("/api/ui-config", json={"config": {"theme": {"primaryColor": "#7b1fa2"}, "branding": {"name": "Example School"}}})
+    assert ok.status_code == 200 and c.get("/api/ui-config").json()["config"]["theme"]["primaryColor"] == "#7b1fa2"
+    for bad in ({"branding": {"logoUrl": "javascript:alert(1)"}}, {"theme": {"primaryColor": "red"}}, {"custom_css": "x"}):
+        assert c.put("/api/ui-config", json={"config": bad}).status_code == 422
+    assert c.put("/api/ui-config", content=b"x" * 5000).status_code == 413
+    assert c.delete("/api/ui-config").status_code == 204 and c.get("/api/ui-config").json()["config"] == {}
+
+
+def test_a_member_sees_the_look_but_cannot_change_it_and_signed_out_sees_nothing():
+    c, store, nonce = build(person=("u2", "bob@example.com", "Bob"))
+    assert c.get("/api/ui-config").status_code == 401
+    sign_in(c, nonce)
+    store.ui_config["t1"] = {"theme": {"primaryColor": "#00897b"}}
+    r = c.get("/api/ui-config").json()
+    assert r["config"]["theme"]["primaryColor"] == "#00897b" and r["can_edit"] is False
+    assert c.put("/api/ui-config", json={"config": {}}).status_code == 403
+    assert c.delete("/api/ui-config").status_code == 403
+
+
+def test_one_company_never_sees_anothers_look():
+    c, store, nonce = build()
+    sign_in(c, nonce)
+    store.ui_config["other-company"] = {"theme": {"primaryColor": "#ff0000"}}
+    assert c.get("/api/ui-config").json()["config"] == {}
+
+
+def test_the_built_web_app_is_served_when_it_exists(tmp_path):
+    (tmp_path / "index.html").write_text("<title>web app</title>", encoding="utf-8")
+    s = settings()
+    c = TestClient(create_app(s, Store(s.allowed_emails, s.admin_emails), web_dir=tmp_path), follow_redirects=False)
+    assert "web app" in c.get("/").text and c.get("/health").json()["status"] == "ok" and c.get("/api/me").status_code == 401

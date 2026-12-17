@@ -7,8 +7,10 @@ from __future__ import annotations
 
 
 class Store:
-    def __init__(self, allowed_emails: tuple[str, ...] = ()):
+    def __init__(self, allowed_emails: tuple[str, ...] = (), admin_emails: tuple[str, ...] = ()):
         self.allowed = {e.lower() for e in allowed_emails}
+        self.admins = {e.lower() for e in admin_emails}
+        self.ui_config: dict[str, dict] = {}  # company -> look and feel (a real product stores this with aadi_org.uiconfig)
         self.people: dict[tuple[str, str], dict] = {}  # (company, Identity person id) -> record
         self.closed_companies: set[str] = set()
         self.seen: set[str] = set()
@@ -18,7 +20,7 @@ class Store:
         if key not in self.people:
             if email.lower() not in self.allowed:  # the product has no record of this person: refuse
                 return None
-            self.people[key] = {"email": email.lower(), "name": name, "role": "member", "status": "active"}
+            self.people[key] = {"email": email.lower(), "name": name, "role": "admin" if email.lower() in self.admins else "member", "status": "active"}
         return self.people[key]
 
     def person(self, sub: str, tid: str) -> dict | None:

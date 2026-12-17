@@ -1,3 +1,12 @@
+# Stage 1: build the web app (Aadi UI kit is vendored in frontend/src/aadi-ui, so no private registry is needed)
+FROM node:22-slim AS web
+WORKDIR /web
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm install --no-audit --no-fund --legacy-peer-deps
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: the API, serving the built web app
 FROM python:3.12-slim
 WORKDIR /srv
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
@@ -5,6 +14,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY aadi_platform ./aadi_platform
 COPY app ./app
+COPY --from=web /web/dist ./frontend/dist
 RUN useradd --system --no-create-home app && chown -R app /srv
 USER app
 EXPOSE 8000

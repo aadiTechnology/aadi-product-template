@@ -16,6 +16,7 @@ class Settings:
     service_client_id: str = ""  # an Identity service client for audience identity (enrol, remove, seats, snapshot, entitlements)
     service_client_secret: str = ""
     allowed_emails: tuple[str, ...] = ()  # DEMO ONLY: who this template knows. Replace the store with your database.
+    admin_emails: tuple[str, ...] = ()  # DEMO ONLY: who may change the company look (role "admin"). A real product uses roles from the org kit.
     session_minutes: int = 60  # shorter than a local session so removals bite sooner
 
     @classmethod
@@ -26,6 +27,7 @@ class Settings:
                 webhook_secret=e.get("IDENTITY_WEBHOOK_SECRET", ""), product_secret=e.get("IDENTITY_PRODUCT_SECRET", ""),
                 service_client_id=e.get("IDENTITY_SERVICE_CLIENT_ID", ""), service_client_secret=e.get("IDENTITY_SERVICE_CLIENT_SECRET", ""),
                 allowed_emails=tuple(x.strip().lower() for x in e.get("ALLOWED_EMAILS", "").split(",") if x.strip()),
+                admin_emails=tuple(x.strip().lower() for x in e.get("ADMIN_EMAILS", "").split(",") if x.strip()),
                 session_minutes=int(e.get("SESSION_MINUTES", "60")))
         problems = []
         if not (s.issuer and s.client_id and s.base_url):
