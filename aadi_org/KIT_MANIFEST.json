@@ -1,6 +1,6 @@
 {
  "kit": "aadi-org-kit",
- "version": "0.4.0",
+ "version": "0.4.1",
  "files": {
   "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "caps.py": "a0b1d8ff6542e45af14466f8f86ab06ffb9649eec9100224817bd9b1ab0dfede",
@@ -10,7 +10,7 @@
   "models.py": "f5a6642e7a8f3e2cdf5b9c1feebfeb85f5a90f7ad4d8265c9ad167740a9ee8c7",
   "router.py": "03fbad2f15ee0f753329dddd603cffff12046343121e0acd5395f67f2f832e7a",
   "service.py": "047ed295b822560862e8ccff6db2666d89afe32fccb86e83084a4d2323a96d6d",
-  "tenancy.py": "ce0779c94e573d92142db4c30e5b97bfa7e81230c23d8355f6cfbbea20f9ef3b",
+  "tenancy.py": "686ac1aa70c21ceddee6176fd676c0934a4a7af7141ceabdef70ae44736a3b55",
   "uiconfig.py": "a494f8a325d4ab30c035b366236063d42aff4822cdc6d82b28c23c39c14888ce",
   "vendoring.py": "d6da252581ff469fe9285e3205cb93145a51d447722a723c79e602871cbc21c4"
  }

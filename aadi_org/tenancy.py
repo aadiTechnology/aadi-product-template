@@ -23,6 +23,8 @@ from contextlib import contextmanager
 
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session, with_loader_criteria
+from sqlalchemy.sql import visitors
+from sqlalchemy.sql.selectable import TableClause
 
 KEY = "aadi_tenant"
 UNSCOPED = "aadi_unscoped"
@@ -76,7 +78,7 @@ def install_guard(Base) -> None:
         db = state.session
         tid = db.info.get(KEY)
         if tid is None:
-            if db.info.get(UNSCOPED) or not any(_involves(state, c) for c in _tenant_classes(Base)):
+            if db.info.get(UNSCOPED) or not _reads_company_data(state, Base):
                 return
             raise TenantNotSet("This query reads a company's data but no company is set on the session: use scope(db, tenant_id) or unscoped(db).")
         stmt = state.statement
@@ -105,9 +107,14 @@ def install_guard(Base) -> None:
                            {"t": tid or "", "b": "on" if db.info.get(UNSCOPED) else "off"})
 
 
-def _involves(state, cls) -> bool:
+def _reads_company_data(state, Base) -> bool:
+    """Does the statement touch a company table anywhere, including in a count, a subquery or an EXISTS, where no mapped row is returned?"""
+    mappers = [m for m in Base.registry.mappers if "tenant_id" in m.columns]  # this product's own models only
+    tables = {m.local_table for m in mappers}
     try:
-        return any(m.class_ is cls or issubclass(m.class_, cls) for m in state.all_mappers)
+        if any(m in mappers for m in state.all_mappers):
+            return True
+        return any(isinstance(el, TableClause) and el._deannotate() in tables for el in visitors.iterate(state.statement))
     except Exception:  # pragma: no cover - be strict when unsure
         return True
 
